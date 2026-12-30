@@ -648,6 +648,7 @@
                   <tr><td><code>GET /v1/models</code></td><td>OpenAI-compatible model discovery list</td></tr>
                   <tr><td><code>GET /v1/audio/voices</code></td><td>List all Kokoro voice IDs and OpenAI aliases</td></tr>
                   <tr><td><code>POST /api/synthesize</code></td><td>Async synthesis job for long documents (SSE at <code>/api/jobs/{id}/events</code>)</td></tr>
+                  <tr><td><code>GET /api/jobs/{id}/chunks/{i}</code></td><td>Stream an individual ready WAV chunk for progressive playback</td></tr>
                   <tr><td><code>POST /api/extract</code></td><td>Extract clean text from uploaded <code>.txt</code>, <code>.md</code>, or <code>.pdf</code></td></tr>
                   <tr><td><code>GET /api/history</code></td><td>Search &amp; paginate saved Library clips</td></tr>
                   <tr><td><code>GET /api/health</code></td><td>Engine readiness, limits, and Docker healthcheck</td></tr>

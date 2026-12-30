@@ -156,8 +156,9 @@ with client.audio.speech.with_streaming_response.create(
 | `GET /api/voices` | Voice catalog with accent, gender, and descriptions |
 | `GET /api/voices/{voice_id}/preview` | Cached WAV voice preview |
 | `POST /api/synthesize` | Enqueue async synthesis job for long-form text (`202 Accepted`) |
-| `GET /api/jobs/{job_id}` | Poll synthesis job status and progress |
+| `GET /api/jobs/{job_id}` | Poll synthesis job status, progress, `ready_chunks`, and `chunk_durations` |
 | `GET /api/jobs/{job_id}/events` | Server-Sent Events (SSE) live progress stream |
+| `GET /api/jobs/{job_id}/chunks/{chunk_index}` | Stream an individual ready WAV chunk for progressive playback |
 | `DELETE /api/jobs/{job_id}` | Cancel an active or queued synthesis job |
 | `POST /api/extract` | Extract clean text from uploaded `.txt`, `.md`, or `.pdf` |
 | `GET /api/history` | Search & paginate saved Library clips (`?q=`, `?voice_id=`, `?limit=`, `?offset=`) |
