@@ -14,7 +14,7 @@ No cloud APIs, no subscriptions, no GPU required, and no login friction on your 
   - Warm light & dark themes (follows system preference + manual toggle).
   - Distraction-free Reading Desk with one-click **Clear text**, live word/character counts, and estimated listening time.
   - Drag-and-drop document extraction for `.txt`, `.md`, and `.pdf` files.
-  - Persistent bottom audio player dock with interactive `<canvas>` waveform scrubber, ±15s skip controls, playback speed control, and MP3/WAV downloads.
+  - Persistent bottom audio player dock with **progressive "listen while generating" playback** (large PDFs start playing in ~2 seconds as soon as chunk 1 is ready, then seamlessly hand off to the final downloadable MP3/WAV), interactive `<canvas>` waveform scrubber, ±15s skip controls, and playback speed control.
   - Built-in **API & MCP** top-bar button opening a tabbed connectivity modal with live LAN URLs, copyable snippets, and dynamically loaded tool schemas.
 - **Inline Pronunciation & Pacing Markup**: Fine-tune pauses, speed, phonetic respelling, and exact IPA phonemes right inside your text.
 - **Family Library**: SQLite-backed searchable clip history with full source text viewer, inline renaming, HTTP `Range` audio streaming, and clean deletion.

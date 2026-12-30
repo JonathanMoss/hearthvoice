@@ -201,3 +201,73 @@ def save_audio(
         return duration_seconds, output_path.stat().st_size
 
     raise AudioEncodingError(f"Unsupported audio format: {fmt}")
+
+
+def save_audio_from_wav_chunks(
+    chunk_wav_paths: list[Path],
+    output_path: Path,
+    fmt: Literal["wav", "mp3"],
+    *,
+    num_peaks: int = 96,
+) -> tuple[float, int, list[float]]:
+    """Stitch per-chunk WAV files with low memory usage and save final WAV/MP3.
+
+    Returns (duration_seconds, file_size_bytes, waveform_peaks).
+    """
+    if not chunk_wav_paths:
+        raise AudioEncodingError("Cannot stitch an empty list of WAV chunks.")
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    total_frames = 0
+    sample_rate = 0
+    # Downsample each chunk into ~256 amplitude samples for lightweight peak calculation.
+    envelope_parts: list[np.ndarray] = []
+
+    with tempfile.TemporaryDirectory(dir=str(output_path.parent)) as tmp_dir:
+        stitched_wav = Path(tmp_dir) / "stitched.wav"
+        with wave.open(str(stitched_wav), "wb") as out_wf:
+            out_wf.setnchannels(1)
+            out_wf.setsampwidth(2)
+
+            for idx, chunk_path in enumerate(chunk_wav_paths):
+                with wave.open(str(chunk_path), "rb") as in_wf:
+                    sr = in_wf.getframerate()
+                    if idx == 0:
+                        sample_rate = sr
+                        out_wf.setframerate(sample_rate)
+                    elif sr != sample_rate:
+                        raise AudioEncodingError(
+                            f"Mismatched sample rates across chunks: {sr} != {sample_rate}."
+                        )
+                    frames = in_wf.readframes(in_wf.getnframes())
+                    out_wf.writeframes(frames)
+                    n_frames = len(frames) // 2
+                    total_frames += n_frames
+
+                    if n_frames > 0:
+                        pcm = np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32767.0
+                        # Keep compact per-chunk envelope so peak computation stays O(1) RAM.
+                        stride = max(1, n_frames // 64)
+                        trimmed = pcm[: (n_frames // stride) * stride].reshape(-1, stride)
+                        envelope_parts.append(np.max(np.abs(trimmed), axis=1))
+
+        if sample_rate <= 0:
+            raise AudioEncodingError("Invalid sample rate in stitched chunks.")
+
+        duration_seconds = round(float(total_frames) / float(sample_rate), 2)
+        envelope = (
+            np.concatenate(envelope_parts)
+            if envelope_parts
+            else np.array([], dtype=np.float32)
+        )
+        peaks = compute_waveform_peaks(envelope, num_bins=num_peaks)
+
+        if fmt == "wav":
+            stitched_wav.replace(output_path)
+            return duration_seconds, output_path.stat().st_size, peaks
+
+        if fmt == "mp3":
+            encode_mp3_from_wav(stitched_wav, output_path)
+            return duration_seconds, output_path.stat().st_size, peaks
+
+        raise AudioEncodingError(f"Unsupported audio format: {fmt}")

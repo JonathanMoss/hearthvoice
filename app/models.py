@@ -96,8 +96,11 @@ class JobSchema(BaseModel):
     progress: float = Field(ge=0.0, le=1.0)
     completed_chunks: int = Field(ge=0)
     total_chunks: int = Field(ge=0)
+    ready_chunks: int = Field(default=0, ge=0)
+    chunk_durations: list[float] = Field(default_factory=list)
     message: str
     voice_id: str
+    voice_name: str = ""
     format: AudioFormat
     title: str
     clip_id: str | None = None

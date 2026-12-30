@@ -36,6 +36,7 @@ const state = {
   maxTextChars: 200_000,
   sourceFilename: null,
   activeJobId: null,
+  liveStreamStartedJobId: null,
   stopWatchingJob: null,
   previewAudio: new Audio(),
   previewVoiceId: null,
@@ -337,28 +338,47 @@ async function handleGenerate(event) {
     });
 
     state.activeJobId = job.id;
+    state.liveStreamStartedJobId = null;
     setGeneratingUI(true, job);
 
     state.stopWatchingJob = api.watchJob(job.id, async (snapshot) => {
       if (snapshot.status === "completed") {
+        const startedLive = state.liveStreamStartedJobId === job.id;
         state.activeJobId = null;
+        state.liveStreamStartedJobId = null;
         setGeneratingUI(false);
-        showToast(`"${snapshot.title}" is ready to play.`, "success");
+        showToast(`"${snapshot.title}" saved to Library.`, "success");
         await Promise.all([library.refresh(), refreshStats(), refreshHealth()]);
         if (snapshot.clip) {
-          player.loadClip(snapshot.clip, { autoplay: true });
+          if (player.isStreamingJob(job.id)) {
+            player.finishLiveStream(snapshot.clip);
+          } else if (!startedLive) {
+            player.loadClip(snapshot.clip, { autoplay: true });
+          }
         }
       } else if (snapshot.status === "failed") {
         state.activeJobId = null;
+        state.liveStreamStartedJobId = null;
         setGeneratingUI(false);
+        player.stopLiveStream(job.id);
         showToast(snapshot.error || "Speech synthesis failed.", "error", 5500);
         refreshHealth();
       } else if (snapshot.status === "cancelled") {
         state.activeJobId = null;
+        state.liveStreamStartedJobId = null;
         setGeneratingUI(false);
+        player.stopLiveStream(job.id);
         showToast("Synthesis cancelled.", "info");
       } else {
         setGeneratingUI(true, snapshot);
+        if (snapshot.ready_chunks >= 1) {
+          if (state.liveStreamStartedJobId !== job.id) {
+            state.liveStreamStartedJobId = job.id;
+            player.startLiveStream(snapshot);
+          } else {
+            player.updateLiveStream(snapshot);
+          }
+        }
       }
     });
   } catch (err) {

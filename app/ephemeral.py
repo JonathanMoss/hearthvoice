@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import threading
 import time
 from dataclasses import dataclass
@@ -45,13 +46,13 @@ class EphemeralStore:
         return self._dir
 
     def _cleanup_stale_files_on_disk(self) -> None:
-        """Remove orphan ephemeral files older than TTL on startup."""
+        """Remove orphan ephemeral files and stale job chunk directories on startup."""
         cutoff = time.time() - self._ttl_seconds
         for path in self._dir.iterdir():
-            if not path.is_file():
-                continue
             try:
-                if path.stat().st_mtime < cutoff:
+                if path.is_dir() and path.name.startswith("job_"):
+                    shutil.rmtree(path, ignore_errors=True)
+                elif path.is_file() and path.stat().st_mtime < cutoff:
                     path.unlink(missing_ok=True)
             except OSError:
                 continue

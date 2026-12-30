@@ -14,6 +14,7 @@ from app.audio import (
     compute_waveform_peaks,
     encode_mp3_from_wav,
     save_audio,
+    save_audio_from_wav_chunks,
     stitch_audio_segments,
     write_wav,
 )
@@ -107,3 +108,27 @@ def test_encode_mp3_handles_missing_and_mocked_ffmpeg(monkeypatch, tmp_path: Pat
     # Unsupported format
     with pytest.raises(AudioEncodingError, match="Unsupported"):
         save_audio(np.zeros(100, dtype=np.float32), 24000, tmp_path / "x.ogg", "ogg")  # type: ignore[arg-type]
+
+
+def test_save_audio_from_wav_chunks_stitches_and_computes_peaks(tmp_path: Path) -> None:
+    c1 = tmp_path / "000000.wav"
+    c2 = tmp_path / "000001.wav"
+    write_wav(np.sin(np.linspace(0, 20, 4800, dtype=np.float32)) * 0.4, 24000, c1)
+    write_wav(np.sin(np.linspace(0, 20, 7200, dtype=np.float32)) * 0.7, 24000, c2)
+
+    out_wav = tmp_path / "final.wav"
+    dur, size, peaks = save_audio_from_wav_chunks([c1, c2], out_wav, "wav")
+    assert dur == pytest.approx(0.5, abs=0.01)
+    assert size > 44
+    assert len(peaks) == 96
+    assert out_wav.is_file()
+
+    # Empty chunk list raises error
+    with pytest.raises(AudioEncodingError):
+        save_audio_from_wav_chunks([], tmp_path / "empty.wav", "wav")
+
+    # Mismatched sample rates raise error
+    c3 = tmp_path / "other_sr.wav"
+    write_wav(np.zeros(1600, dtype=np.float32), 16000, c3)
+    with pytest.raises(AudioEncodingError, match="Mismatched sample rates"):
+        save_audio_from_wav_chunks([c1, c3], tmp_path / "bad.wav", "wav")

@@ -53,6 +53,11 @@ def test_ephemeral_startup_cleans_stale_orphan_files(tmp_path: Path) -> None:
     old_mtime = time.time() - 7200
     os.utime(stale, (old_mtime, old_mtime))
 
+    stale_job_dir = eph_dir / "job_abandoned123"
+    stale_job_dir.mkdir()
+    (stale_job_dir / "000000.wav").write_bytes(b"RIFF")
+
     EphemeralStore(eph_dir, ttl_seconds=600)
     assert not stale.exists()
+    assert not stale_job_dir.exists()
     assert fresh.exists()

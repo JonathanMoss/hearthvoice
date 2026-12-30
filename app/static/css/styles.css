@@ -1347,6 +1347,16 @@ input[type="range"] {
   white-space: nowrap;
 }
 
+.player-sub.is-live {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.secondary-btn.is-disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 .player-time {
   font-size: 0.79rem;
   color: var(--text-secondary);

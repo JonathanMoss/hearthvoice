@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from app.chunker import count_words, estimate_duration_seconds
 from app.jobs import JobValidationError
@@ -74,6 +74,25 @@ async def stream_job_events(job_id: str, request: Request) -> StreamingResponse:
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
+    )
+
+
+@router.get("/jobs/{job_id}/chunks/{chunk_index}")
+async def get_job_chunk_audio(
+    job_id: str,
+    chunk_index: int,
+    request: Request,
+) -> FileResponse:
+    """Stream an individual synthesized WAV chunk for progressive playback."""
+    chunk_path = request.app.state.job_manager.get_chunk_path(job_id, chunk_index)
+    if chunk_path is None:
+        raise HTTPException(
+            status_code=404, detail="Audio chunk is not ready or no longer available."
+        )
+    return FileResponse(
+        path=chunk_path,
+        media_type="audio/wav",
+        headers={"Cache-Control": "private, max-age=3600"},
     )
 
 

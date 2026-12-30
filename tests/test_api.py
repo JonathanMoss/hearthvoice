@@ -112,8 +112,17 @@ def test_full_synthesis_history_playback_rename_and_delete(
 
     finished = _wait_for_job(client, job_id)
     assert finished["status"] == "completed"
+    assert finished["ready_chunks"] >= 1
+    assert len(finished["chunk_durations"]) == finished["ready_chunks"]
     clip_id = finished["clip_id"]
     assert clip_id is not None
+
+    # Progressive playback chunk endpoint serves ready WAV chunks during grace period
+    chunk0 = client.get(f"/api/jobs/{job_id}/chunks/0")
+    assert chunk0.status_code == 200
+    assert chunk0.headers["content-type"].startswith("audio/wav")
+    assert chunk0.content[:4] == b"RIFF"
+    assert client.get(f"/api/jobs/{job_id}/chunks/999").status_code == 404
 
     # SSE endpoint replays terminal snapshot cleanly
     sse = client.get(f"/api/jobs/{job_id}/events")

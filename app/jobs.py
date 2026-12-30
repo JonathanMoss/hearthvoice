@@ -4,20 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
 import threading
 import uuid
 from collections import OrderedDict
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-
-import numpy as np
+from pathlib import Path
 
 from app.audio import (
     AudioEncodingError,
-    compute_waveform_peaks,
     is_ffmpeg_available,
-    save_audio,
+    save_audio_from_wav_chunks,
     stitch_audio_segments,
+    write_wav,
 )
 from app.chunker import count_words, make_excerpt, suggest_title
 from app.config import Settings
@@ -68,15 +68,20 @@ class _JobState:
     total_chunks: int
     message: str
     voice_id: str
+    voice_name: str
     format: AudioFormat
     title: str
     created_at: str
     updated_at: str
+    ready_chunks: int = 0
+    chunk_durations: list[float] = field(default_factory=list)
+    chunk_dir: Path | None = None
     clip_id: str | None = None
     clip: ClipSummary | None = None
     error: str | None = None
     cancel_event: threading.Event = field(default_factory=threading.Event)
     task: asyncio.Task[None] | None = None
+    cleanup_task: asyncio.Task[None] | None = None
     subscribers: set[asyncio.Queue[JobSchema]] = field(default_factory=set)
 
     def to_schema(self) -> JobSchema:
@@ -86,8 +91,11 @@ class _JobState:
             progress=round(max(0.0, min(1.0, self.progress)), 4),
             completed_chunks=self.completed_chunks,
             total_chunks=self.total_chunks,
+            ready_chunks=self.ready_chunks,
+            chunk_durations=list(self.chunk_durations),
             message=self.message,
             voice_id=self.voice_id,
+            voice_name=self.voice_name,
             format=self.format,
             title=self.title,
             clip_id=self.clip_id,
@@ -124,13 +132,48 @@ class JobManager:
             1 for job in self._jobs.values() if job.status in {"queued", "running"}
         )
 
+    def _cleanup_chunk_dir(self, job: _JobState) -> None:
+        if job.chunk_dir is not None:
+            shutil.rmtree(job.chunk_dir, ignore_errors=True)
+            job.chunk_dir = None
+
+    def _schedule_chunk_cleanup(self, job: _JobState, delay_s: float = 30.0) -> None:
+        """Keep temp chunk WAVs briefly after completion so live players hand off cleanly."""
+        if job.chunk_dir is None:
+            return
+
+        async def _delayed_cleanup() -> None:
+            try:
+                await asyncio.sleep(delay_s)
+            except asyncio.CancelledError:
+                pass
+            finally:
+                self._cleanup_chunk_dir(job)
+
+        job.cleanup_task = asyncio.create_task(
+            _delayed_cleanup(), name=f"tts-cleanup-{job.id[:8]}"
+        )
+
     def _prune_history(self) -> None:
         while len(self._jobs) > MAX_RETAINED_JOBS:
             oldest_id, oldest = next(iter(self._jobs.items()))
             if oldest.status in TERMINAL_STATUSES:
+                self._cleanup_chunk_dir(oldest)
                 self._jobs.pop(oldest_id, None)
             else:
                 break
+
+    def get_chunk_path(self, job_id: str, chunk_index: int) -> Path | None:
+        """Return the WAV file path for a ready progressive playback chunk."""
+        job = self._jobs.get(job_id)
+        if job is None or job.chunk_dir is None:
+            return None
+        if chunk_index < 0 or chunk_index >= job.ready_chunks:
+            return None
+        candidate = (job.chunk_dir / f"{chunk_index:06d}.wav").resolve()
+        if job.chunk_dir.resolve() not in candidate.parents:
+            return None
+        return candidate if candidate.is_file() else None
 
     def _notify(self, job: _JobState) -> None:
         job.updated_at = utc_now_iso()
@@ -186,6 +229,9 @@ class JobManager:
         now = utc_now_iso()
         job_id = uuid.uuid4().hex
 
+        chunk_dir = self._settings.ephemeral_dir / f"job_{job_id}"
+        chunk_dir.mkdir(parents=True, exist_ok=True)
+
         job = _JobState(
             id=job_id,
             status="queued",
@@ -194,10 +240,12 @@ class JobManager:
             total_chunks=len(chunks),
             message="Queued for synthesis...",
             voice_id=voice.id,
+            voice_name=voice.name,
             format=fmt,
             title=resolved_title,
             created_at=now,
             updated_at=now,
+            chunk_dir=chunk_dir,
         )
         self._jobs[job_id] = job
         self._prune_history()
@@ -239,14 +287,15 @@ class JobManager:
 
                 await asyncio.to_thread(self._provider.ensure_ready)
 
-                segments: list[tuple[np.ndarray, int]] = []
-                pauses: list[int] = []
+                chunk_wav_paths: list[Path] = []
                 total = len(chunks)
+                assert job.chunk_dir is not None
 
                 for idx, chunk in enumerate(chunks):
                     if job.cancel_event.is_set():
                         job.status = "cancelled"
                         job.message = "Synthesis cancelled."
+                        self._cleanup_chunk_dir(job)
                         self._notify(job)
                         return
 
@@ -254,24 +303,33 @@ class JobManager:
                     self._notify(job)
 
                     chunk_speed = chunk.speed if chunk.speed is not None else speed
-                    if chunk.has_phoneme_overrides:
-                        samples, sample_rate = await asyncio.to_thread(
-                            self._provider.synthesize_spans,
-                            chunk.spans,
-                            job.voice_id,
-                            chunk_speed,
+                    chunk_path = job.chunk_dir / f"{idx:06d}.wav"
+
+                    def _synth_and_write_chunk(
+                        c=chunk, spd=chunk_speed, out_p=chunk_path
+                    ) -> float:
+                        if c.has_phoneme_overrides:
+                            samples, sr = self._provider.synthesize_spans(
+                                c.spans, job.voice_id, spd
+                            )
+                        else:
+                            samples, sr = self._provider.synthesize(
+                                c.text, job.voice_id, spd
+                            )
+                        framed, out_sr = stitch_audio_segments(
+                            [(samples, sr)],
+                            [c.pause_after_ms],
+                            leading_pause_ms=c.leading_pause_ms,
                         )
-                    else:
-                        samples, sample_rate = await asyncio.to_thread(
-                            self._provider.synthesize,
-                            chunk.text,
-                            job.voice_id,
-                            chunk_speed,
-                        )
-                    segments.append((samples, sample_rate))
-                    pauses.append(chunk.pause_after_ms)
+                        write_wav(framed, out_sr, out_p)
+                        return round(float(framed.size) / float(out_sr), 3)
+
+                    chunk_dur = await asyncio.to_thread(_synth_and_write_chunk)
+                    chunk_wav_paths.append(chunk_path)
 
                     job.completed_chunks = idx + 1
+                    job.ready_chunks = idx + 1
+                    job.chunk_durations.append(chunk_dur)
                     # Reserve last 10% for stitching and encoding.
                     job.progress = (job.completed_chunks / total) * 0.9
                     self._notify(job)
@@ -279,6 +337,7 @@ class JobManager:
                 if job.cancel_event.is_set():
                     job.status = "cancelled"
                     job.message = "Synthesis cancelled."
+                    self._cleanup_chunk_dir(job)
                     self._notify(job)
                     return
 
@@ -294,19 +353,12 @@ class JobManager:
                 filename = f"{clip_id}.{job.format}"
                 output_path = self._settings.audio_dir / filename
 
-                leading_pause_ms = chunks[0].leading_pause_ms if chunks else 0
-
-                def _finalize() -> tuple[float, int, list[float]]:
-                    stitched, sr = stitch_audio_segments(
-                        segments,
-                        pauses,
-                        leading_pause_ms=leading_pause_ms,
-                    )
-                    peaks = compute_waveform_peaks(stitched, num_bins=96)
-                    duration_s, size_b = save_audio(stitched, sr, output_path, job.format)
-                    return duration_s, size_b, peaks
-
-                duration_seconds, file_size_bytes, peaks = await asyncio.to_thread(_finalize)
+                duration_seconds, file_size_bytes, peaks = await asyncio.to_thread(
+                    save_audio_from_wav_chunks,
+                    chunk_wav_paths,
+                    output_path,
+                    job.format,
+                )
 
                 display_text = strip_markup_for_display(original_text) or original_text
                 record = ClipRecord(
@@ -334,22 +386,26 @@ class JobManager:
                 job.status = "completed"
                 job.message = "Ready to listen."
                 self._notify(job)
+                self._schedule_chunk_cleanup(job)
 
         except asyncio.CancelledError:
             job.status = "cancelled"
             job.message = "Synthesis cancelled."
+            self._cleanup_chunk_dir(job)
             self._notify(job)
         except (TTSProviderError, AudioEncodingError, ValueError) as exc:
             logger.warning("Job %s failed: %s", job.id, exc)
             job.status = "failed"
             job.error = str(exc)
             job.message = "Synthesis failed."
+            self._cleanup_chunk_dir(job)
             self._notify(job)
         except Exception as exc:  # pragma: no cover - defensive fallback
             logger.exception("Unexpected error in job %s", job.id)
             job.status = "failed"
             job.error = f"Unexpected synthesis error: {exc}"
             job.message = "Synthesis failed."
+            self._cleanup_chunk_dir(job)
             self._notify(job)
 
     async def cancel_job(self, job_id: str) -> JobSchema | None:
@@ -396,7 +452,7 @@ class JobManager:
             job.subscribers.discard(queue)
 
     async def shutdown(self) -> None:
-        """Cancel all in-flight tasks gracefully during application shutdown."""
+        """Cancel all in-flight tasks gracefully and clean temporary chunk folders."""
         tasks: list[asyncio.Task[None]] = []
         for job in self._jobs.values():
             if job.status not in TERMINAL_STATUSES:
@@ -404,5 +460,10 @@ class JobManager:
                 if job.task is not None and not job.task.done():
                     job.task.cancel()
                     tasks.append(job.task)
+            if job.cleanup_task is not None and not job.cleanup_task.done():
+                job.cleanup_task.cancel()
+                tasks.append(job.cleanup_task)
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        for job in self._jobs.values():
+            self._cleanup_chunk_dir(job)
