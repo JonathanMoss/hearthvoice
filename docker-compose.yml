@@ -1,0 +1,38 @@
+services:
+  hearthvoice:
+    build:
+      context: .
+      target: runtime
+    container_name: hearthvoice
+    restart: unless-stopped
+    ports:
+      - "${HEARTHVOICE_PORT:-8080}:8080"
+    environment:
+      HEARTHVOICE_DATA_DIR: /data
+      HEARTHVOICE_TTS_ENGINE: ${HEARTHVOICE_TTS_ENGINE:-kokoro}
+      HEARTHVOICE_AUTO_DOWNLOAD_MODELS: ${HEARTHVOICE_AUTO_DOWNLOAD_MODELS:-true}
+      HEARTHVOICE_MAX_CONCURRENT_JOBS: ${HEARTHVOICE_MAX_CONCURRENT_JOBS:-1}
+      HEARTHVOICE_MAX_TEXT_CHARS: ${HEARTHVOICE_MAX_TEXT_CHARS:-200000}
+      HEARTHVOICE_MAX_UPLOAD_MB: ${HEARTHVOICE_MAX_UPLOAD_MB:-10}
+      HEARTHVOICE_DEFAULT_VOICE: ${HEARTHVOICE_DEFAULT_VOICE:-bm_lewis}
+      HEARTHVOICE_DEFAULT_FORMAT: ${HEARTHVOICE_DEFAULT_FORMAT:-mp3}
+      HEARTHVOICE_EPHEMERAL_TTL_SECONDS: ${HEARTHVOICE_EPHEMERAL_TTL_SECONDS:-3600}
+      HEARTHVOICE_PUBLIC_URL: ${HEARTHVOICE_PUBLIC_URL:-}
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
+    volumes:
+      - hearthvoice_data:/data
+    # Optional resource guardrails for shared homelab servers:
+    # deploy:
+    #   resources:
+    #     limits:
+    #       cpus: "4.0"
+    #       memory: 2G
+
+  test:
+    build:
+      context: .
+      target: test
+    profiles: ["test"]
+
+volumes:
+  hearthvoice_data:
