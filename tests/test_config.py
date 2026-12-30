@@ -25,6 +25,8 @@ def test_settings_from_env(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("HEARTHVOICE_MAX_TEXT_CHARS", "12000")
     monkeypatch.setenv("HEARTHVOICE_MAX_UPLOAD_MB", "4")
     monkeypatch.setenv("HEARTHVOICE_MAX_CONCURRENT_JOBS", "2")
+    monkeypatch.setenv("HEARTHVOICE_ONNX_THREADS", "3")
+    monkeypatch.setenv("HEARTHVOICE_ONNX_ALLOW_SPINNING", "true")
     monkeypatch.setenv("HEARTHVOICE_CHUNK_MAX_CHARS", "240")
     monkeypatch.setenv("HEARTHVOICE_DEFAULT_VOICE", "bf_emma")
     monkeypatch.setenv("HEARTHVOICE_DEFAULT_FORMAT", "wav")
@@ -38,6 +40,8 @@ def test_settings_from_env(monkeypatch, tmp_path: Path) -> None:
     assert cfg.max_text_chars == 12000
     assert cfg.max_upload_bytes == 4 * 1024 * 1024
     assert cfg.max_concurrent_jobs == 2
+    assert cfg.onnx_threads == 3
+    assert cfg.onnx_allow_spinning is True
     assert cfg.chunk_max_chars == 240
     assert cfg.default_voice == "bf_emma"
     assert cfg.default_format == "wav"

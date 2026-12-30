@@ -142,9 +142,34 @@ class KokoroONNXProvider(TTSProvider):
                 raise TTSProviderError(self._detail) from exc
 
             try:
-                self._kokoro = Kokoro(str(self.model_path), str(self.voices_path))
+                if hasattr(Kokoro, "from_session"):
+                    import onnxruntime as ort
+
+                    sess_options = ort.SessionOptions()
+                    sess_options.intra_op_num_threads = self._settings.onnx_threads
+                    sess_options.inter_op_num_threads = 1
+                    sess_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+                    spin = "1" if self._settings.onnx_allow_spinning else "0"
+                    sess_options.add_session_config_entry(
+                        "session.intra_op.allow_spinning", spin
+                    )
+                    sess_options.add_session_config_entry(
+                        "session.inter_op.allow_spinning", spin
+                    )
+                    session = ort.InferenceSession(
+                        str(self.model_path),
+                        sess_options=sess_options,
+                        providers=["CPUExecutionProvider"],
+                    )
+                    self._kokoro = Kokoro.from_session(session, str(self.voices_path))
+                else:
+                    self._kokoro = Kokoro(str(self.model_path), str(self.voices_path))
+
                 self._state = "ready"
-                self._detail = "Kokoro ONNX engine loaded and ready on CPU."
+                self._detail = (
+                    f"Kokoro ONNX engine loaded on CPU ({self._settings.onnx_threads} thread"
+                    f"{'' if self._settings.onnx_threads == 1 else 's'})."
+                )
             except Exception as exc:
                 self._state = "error"
                 self._detail = f"Failed to initialize Kokoro ONNX: {exc}"

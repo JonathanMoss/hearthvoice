@@ -18,15 +18,15 @@ services:
       HEARTHVOICE_DEFAULT_FORMAT: ${HEARTHVOICE_DEFAULT_FORMAT:-mp3}
       HEARTHVOICE_EPHEMERAL_TTL_SECONDS: ${HEARTHVOICE_EPHEMERAL_TTL_SECONDS:-3600}
       HEARTHVOICE_PUBLIC_URL: ${HEARTHVOICE_PUBLIC_URL:-}
-      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
+      HEARTHVOICE_ONNX_THREADS: ${HEARTHVOICE_ONNX_THREADS:-2}
+      HEARTHVOICE_ONNX_ALLOW_SPINNING: ${HEARTHVOICE_ONNX_ALLOW_SPINNING:-false}
+      OMP_NUM_THREADS: ${HEARTHVOICE_ONNX_THREADS:-2}
     volumes:
       - hearthvoice_data:/data
-    # Optional resource guardrails for shared homelab servers:
-    # deploy:
-    #   resources:
-    #     limits:
-    #       cpus: "4.0"
-    #       memory: 2G
+    deploy:
+      resources:
+        limits:
+          cpus: "${HEARTHVOICE_CPU_LIMIT:-2.0}"
 
   test:
     build:

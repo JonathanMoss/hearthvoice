@@ -142,3 +142,68 @@ def test_kokoro_provider_autodownload_and_synthesis(monkeypatch, tmp_path: Path)
 
     with pytest.raises(TTSProviderError, match="Unknown voice"):
         provider.synthesize("Hi", "invalid_id")
+
+
+def test_kokoro_provider_configures_onnx_session_threads_and_no_spinning(
+    monkeypatch, tmp_path: Path
+) -> None:
+    cfg = Settings(
+        data_dir=tmp_path,
+        tts_engine="kokoro",
+        auto_download_models=False,
+        onnx_threads=2,
+        onnx_allow_spinning=False,
+    )
+    cfg.ensure_directories()
+    (cfg.models_dir / cfg.kokoro_model_filename).write_bytes(b"fake-onnx")
+    (cfg.models_dir / cfg.kokoro_voices_filename).write_bytes(b"fake-voices")
+
+    captured: dict = {}
+
+    class FakeExecutionMode:
+        ORT_SEQUENTIAL = "sequential"
+
+    class FakeSessionOptions:
+        def __init__(self) -> None:
+            self.intra_op_num_threads = 0
+            self.inter_op_num_threads = 0
+            self.execution_mode = None
+            self.config_entries: dict[str, str] = {}
+
+        def add_session_config_entry(self, key: str, value: str) -> None:
+            self.config_entries[key] = value
+
+    class FakeInferenceSession:
+        def __init__(self, model_path: str, sess_options=None, providers=None) -> None:
+            captured["model_path"] = model_path
+            captured["sess_options"] = sess_options
+            captured["providers"] = providers
+
+    fake_ort = types.ModuleType("onnxruntime")
+    fake_ort.ExecutionMode = FakeExecutionMode  # type: ignore[attr-defined]
+    fake_ort.SessionOptions = FakeSessionOptions  # type: ignore[attr-defined]
+    fake_ort.InferenceSession = FakeInferenceSession  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
+
+    class FakeKokoroWithFromSession:
+        @classmethod
+        def from_session(cls, session, voices_path: str):
+            captured["session"] = session
+            captured["voices_path"] = voices_path
+            return cls()
+
+    fake_kokoro_mod = types.ModuleType("kokoro_onnx")
+    fake_kokoro_mod.Kokoro = FakeKokoroWithFromSession  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", fake_kokoro_mod)
+
+    provider = KokoroONNXProvider(cfg)
+    provider.ensure_ready()
+
+    opts = captured["sess_options"]
+    assert opts.intra_op_num_threads == 2
+    assert opts.inter_op_num_threads == 1
+    assert opts.execution_mode == "sequential"
+    assert opts.config_entries["session.intra_op.allow_spinning"] == "0"
+    assert opts.config_entries["session.inter_op.allow_spinning"] == "0"
+    assert captured["providers"] == ["CPUExecutionProvider"]
+    assert "2 threads" in provider.status().detail

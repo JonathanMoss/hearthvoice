@@ -56,6 +56,8 @@ class Settings:
     max_text_chars: int = 200_000
     max_upload_bytes: int = 10 * 1024 * 1024
     max_concurrent_jobs: int = 1
+    onnx_threads: int = 2
+    onnx_allow_spinning: bool = False
     chunk_max_chars: int = 320
     default_voice: str = "bm_lewis"
     default_format: FormatType = "mp3"
@@ -132,6 +134,14 @@ class Settings:
             max_upload_bytes=upload_mb * 1024 * 1024,
             max_concurrent_jobs=_parse_int(
                 os.getenv("HEARTHVOICE_MAX_CONCURRENT_JOBS"), 1, minimum=1
+            ),
+            onnx_threads=_parse_int(
+                os.getenv("HEARTHVOICE_ONNX_THREADS") or os.getenv("OMP_NUM_THREADS"),
+                2,
+                minimum=1,
+            ),
+            onnx_allow_spinning=_parse_bool(
+                os.getenv("HEARTHVOICE_ONNX_ALLOW_SPINNING"), False
             ),
             chunk_max_chars=_parse_int(
                 os.getenv("HEARTHVOICE_CHUNK_MAX_CHARS"), 320, minimum=80

@@ -6,7 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     HEARTHVOICE_DATA_DIR=/data \
-    OMP_NUM_THREADS=4 \
+    HEARTHVOICE_ONNX_THREADS=2 \
+    HEARTHVOICE_ONNX_ALLOW_SPINNING=false \
+    OMP_NUM_THREADS=2 \
     ORT_DISABLE_ALL_ARENA=1
 
 # System dependencies: ffmpeg for MP3 export, espeak-ng for phonemization, curl for healthcheck

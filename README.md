@@ -189,7 +189,9 @@ All settings are configured via environment variables (see [.env.example](.env.e
 | `HEARTHVOICE_DEFAULT_FORMAT` | `mp3` | Default output format (`mp3` or `wav`) |
 | `HEARTHVOICE_EPHEMERAL_TTL_SECONDS` | `3600` | Expiration lifetime (seconds) for ephemeral MCP clips |
 | `HEARTHVOICE_PUBLIC_URL` | *(auto)* | Optional public base URL for links returned by MCP (e.g. `https://voice.home.arpa`) |
-| `OMP_NUM_THREADS` | `4` | ONNX Runtime CPU thread count |
+| `HEARTHVOICE_CPU_LIMIT` | `2.0` | Docker CPU core cap so synthesis never starves other homelab services |
+| `HEARTHVOICE_ONNX_THREADS` | `2` | ONNX Runtime CPU intra-op thread count (recommended `<= HEARTHVOICE_CPU_LIMIT`) |
+| `HEARTHVOICE_ONNX_ALLOW_SPINNING` | `false` | Disables ONNX busy-wait thread spinning to prevent 100% CPU spikes on short clips |
 
 ---
 
